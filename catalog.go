@@ -185,7 +185,7 @@ func (c *Catalog) Get(errorCode string, opts ...Option) (*CustomError, error) {
 	}
 
 	// Return a copy so the caller cannot mutate the catalog's stored entry.
-	cE := Copy(storedCE, &CustomError{})
+	cE := Copy(storedCE, new(CustomError))
 
 	// Apply the caller-provided options to the copy.
 	for _, opt := range opts {
@@ -222,7 +222,7 @@ func (c *Catalog) MustGet(errorCode string, opts ...Option) *CustomError {
 func (c *Catalog) MarshalJSON() ([]byte, error) {
 	entries := map[string]*CustomError{}
 
-	c.ErrorCodeErrorMap.Range(func(key, value interface{}) bool {
+	c.ErrorCodeErrorMap.Range(func(key, value any) bool {
 		eC, ok := key.(ErrorCode)
 		if !ok {
 			return true

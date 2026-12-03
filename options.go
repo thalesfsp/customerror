@@ -124,7 +124,7 @@ func WithTag(tag ...string) Option {
 // WithFields allows to set fields for the error. Existing fields are preserved;
 // keys present in `fields` are added or overwritten (consistent with
 // `WithField`).
-func WithFields(fields map[string]interface{}) Option {
+func WithFields(fields map[string]any) Option {
 	return func(cE *CustomError) {
 		if cE.Fields == nil {
 			cE.Fields = &sync.Map{}

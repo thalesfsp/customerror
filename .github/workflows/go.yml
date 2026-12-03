@@ -21,12 +21,12 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version: "1.27.4"
 
       - name: Setup golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.5.0
+          version: v2.15.0
 
-      - name: Test
-        run: make test coverage
+      - name: Lint, test and report coverage
+        run: make ci

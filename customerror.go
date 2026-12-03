@@ -54,7 +54,7 @@ var reservedJSONKeys = map[string]struct{}{
 // replaced by a fresh CustomError so the call never panics.
 func Copy(src, target *CustomError) *CustomError {
 	if target == nil {
-		target = &CustomError{}
+		target = new(CustomError)
 	}
 
 	if src == nil {
@@ -101,13 +101,13 @@ func Copy(src, target *CustomError) *CustomError {
 
 		finalLanguageMessageMap := &sync.Map{}
 
-		src.LanguageMessageMap.Range(func(key, value interface{}) bool {
+		src.LanguageMessageMap.Range(func(key, value any) bool {
 			finalLanguageMessageMap.Store(key, value)
 
 			return true
 		})
 
-		target.LanguageMessageMap.Range(func(key, value interface{}) bool {
+		target.LanguageMessageMap.Range(func(key, value any) bool {
 			finalLanguageMessageMap.Store(key, value)
 
 			return true
@@ -124,13 +124,13 @@ func Copy(src, target *CustomError) *CustomError {
 
 		finalFields := &sync.Map{}
 
-		src.Fields.Range(func(key, value interface{}) bool {
+		src.Fields.Range(func(key, value any) bool {
 			finalFields.Store(key, value)
 
 			return true
 		})
 
-		target.Fields.Range(func(key, value interface{}) bool {
+		target.Fields.Range(func(key, value any) bool {
 			finalFields.Store(key, value)
 
 			return true
@@ -172,7 +172,7 @@ func processFields(
 
 	pairs := []string{}
 
-	fields.Range(func(k, v interface{}) bool {
+	fields.Range(func(k, v any) bool {
 		pairs = append(pairs, fmt.Sprintf("%v=%v", k, v))
 
 		return true
@@ -190,12 +190,12 @@ func processFields(
 // addUserFieldsToJSON copies user-provided fields into the JSON map `temp`,
 // skipping empty keys, nil values, and any key reserved by the CustomError
 // structure (so user fields can never clobber structural JSON keys).
-func addUserFieldsToJSON(temp map[string]interface{}, fields *sync.Map) {
+func addUserFieldsToJSON(temp map[string]any, fields *sync.Map) {
 	if fields == nil {
 		return
 	}
 
-	fields.Range(func(k, v interface{}) bool {
+	fields.Range(func(k, v any) bool {
 		key, ok := k.(string)
 		if !ok || key == "" || v == nil {
 			return true
@@ -228,12 +228,12 @@ type Set struct {
 }
 
 // newSet creates a new Set, optionally initialized with the given values.
-func newSet(values ...interface{}) *Set {
-	return &Set{Set: treeset.NewWithStringComparator(values...)}
+func newSet(values ...any) *Set {
+	return &Set{Set: treeset.NewWithStringComparator(values...), mu: sync.RWMutex{}}
 }
 
 // Add adds the given items to the set. Safe for concurrent use.
-func (s *Set) Add(items ...interface{}) {
+func (s *Set) Add(items ...any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -241,7 +241,7 @@ func (s *Set) Add(items ...interface{}) {
 }
 
 // Remove removes the given items from the set. Safe for concurrent use.
-func (s *Set) Remove(items ...interface{}) {
+func (s *Set) Remove(items ...any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -250,7 +250,7 @@ func (s *Set) Remove(items ...interface{}) {
 
 // Contains checks whether the set contains all the given items. Safe for
 // concurrent use.
-func (s *Set) Contains(items ...interface{}) bool {
+func (s *Set) Contains(items ...any) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -282,7 +282,7 @@ func (s *Set) Clear() {
 }
 
 // Values returns all elements in the set, sorted. Safe for concurrent use.
-func (s *Set) Values() []interface{} {
+func (s *Set) Values() []any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -294,7 +294,7 @@ func (s *Set) Values() []interface{} {
 //
 // NOTE: `f` must NOT call methods of the same Set (the lock is held for the
 // whole iteration); snapshot with `Values` first if that is needed.
-func (s *Set) Each(f func(index int, value interface{})) {
+func (s *Set) Each(f func(index int, value any)) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -311,7 +311,7 @@ func (s *Set) String() string {
 
 	items := []string{}
 
-	s.Set.Each(func(_ int, value interface{}) {
+	s.Set.Each(func(_ int, value any) {
 		items = append(items, fmt.Sprintf("%v", value))
 	})
 
@@ -434,7 +434,7 @@ func (cE *CustomError) Unwrap() error {
 // SEE https://gist.github.com/thalesfsp/3a1252530750e2370345a2418721ff54
 func (cE *CustomError) MarshalJSON() ([]byte, error) {
 	// Define a temporary map that matches the desired JSON format.
-	temp := make(map[string]interface{})
+	temp := make(map[string]any)
 
 	// Populate the temporary map.
 	temp["message"] = cE.JustError()
@@ -524,7 +524,7 @@ func (cE *CustomError) FormatError(errorType string, opts ...Option) *CustomErro
 		return nil
 	}
 
-	finalCE := &CustomError{}
+	finalCE := new(CustomError)
 
 	finalCE = Copy(cE, finalCE)
 
@@ -710,7 +710,7 @@ func (cE *CustomError) NewHTTPError(statusCode int, opts ...Option) error {
 
 	// Work on a copy so the receiver (often a reusable factory/catalog error)
 	// is never mutated.
-	finalCE := Copy(cE, &CustomError{})
+	finalCE := Copy(cE, new(CustomError))
 
 	// Use the receiver's status code if it was explicitly set, otherwise fall
 	// back to the provided one.
@@ -751,7 +751,7 @@ func (cE *CustomError) New(opts ...Option) error {
 		return nil
 	}
 
-	finalCE := &CustomError{}
+	finalCE := new(CustomError)
 
 	finalCE = Copy(cE, finalCE)
 
@@ -851,7 +851,7 @@ func Wrap(customError error, errors ...error) error {
 // NewChildError creates a new `CustomError` with the same fields and tags of
 // the parent `CustomError` plus the new fields and tags passed as arguments.
 func (cE *CustomError) NewChildError(opts ...Option) *CustomError {
-	childCE := &CustomError{}
+	childCE := new(CustomError)
 
 	// Apply the options.
 	for _, opt := range opts {
@@ -877,7 +877,7 @@ func (cE *CustomError) SetRetried(status bool) {
 
 // Base newInternal.
 func newInternal(opts ...Option) *CustomError {
-	cE := &CustomError{}
+	cE := new(CustomError)
 
 	// Apply options.
 	for _, opt := range opts {
@@ -971,7 +971,7 @@ func From(err error, opts ...Option) error {
 	if cE, ok := err.(*CustomError); ok {
 		// Operate on a copy so the original error (which may be a shared
 		// sentinel) is never mutated.
-		finalCE := Copy(cE, &CustomError{})
+		finalCE := Copy(cE, new(CustomError))
 
 		for _, opt := range opts {
 			opt(finalCE)

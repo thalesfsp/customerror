@@ -50,8 +50,8 @@ func ExampleNew() {
 	if err != nil {
 		fmt.Println(errors.Is(err, ErrMissingID)) // true
 
-		var cE *CustomError
-		if errors.As(err, &cE) {
+		cE, ok := errors.AsType[*CustomError](err)
+		if ok {
 			fmt.Println(cE.StatusCode) // 400
 		}
 
@@ -61,8 +61,8 @@ func ExampleNew() {
 	// Case: With `id`, returns dynamic error.
 	errDynamic := SomeFunc("12345")
 	if errDynamic != nil {
-		var cE *CustomError
-		if errors.As(errDynamic, &cE) {
+		cE, ok := errors.AsType[*CustomError](errDynamic)
+		if ok {
 			fmt.Println(cE.StatusCode) // 500
 		}
 
@@ -217,7 +217,7 @@ func ExampleNew_optionsWithFields() {
 	fmt.Fprintln(&buf, NewMissingError(
 		"id",
 		WithTag("test1", "test2"),
-		WithFields(map[string]interface{}{
+		WithFields(map[string]any{
 			"testKey1": "testValue1",
 			"testKey2": "testValue2",
 		}),
@@ -229,7 +229,7 @@ func ExampleNew_optionsWithFields() {
 	fmt.Fprintln(&buf, NewMissingError(
 		"id",
 		WithTag("test1", "test2"),
-		WithFields(map[string]interface{}{
+		WithFields(map[string]any{
 			"testKey1": "testValue1",
 			"testKey2": "testValue2",
 		}),
@@ -299,7 +299,7 @@ func ExampleNew_optionsWithField() {
 func ExampleNew_newFactory() {
 	factory := Factory(
 		"id",
-		WithFields(map[string]interface{}{
+		WithFields(map[string]any{
 			"test1": "test2",
 			"test3": "test4",
 		}),
@@ -307,7 +307,7 @@ func ExampleNew_newFactory() {
 	)
 
 	childFactory := factory.NewChildError(
-		WithFields(map[string]interface{}{
+		WithFields(map[string]any{
 			"test1": "test2",
 			"test5": "test6",
 		}),
@@ -541,9 +541,9 @@ func (hSCC CustomClassifier) Classify(err error) retrier.Action {
 	// Cast error into customerror to evaluate if the error is retryable.
 	//////
 
-	var cE *CustomError
+	cE, ok := errors.AsType[*CustomError](err)
 
-	if errors.As(err, &cE) {
+	if ok {
 		if cE.Retryable {
 			// Update the error to be retried.
 			cE.SetRetried(true)

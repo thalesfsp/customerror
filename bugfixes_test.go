@@ -92,20 +92,20 @@ func TestFix_NewHTTPError_DoesNotMutateReceiver(t *testing.T) {
 
 func TestFix_MarshalJSON_FieldsDoNotClobberReservedKeys(t *testing.T) {
 	// Happy path: ordinary fields are emitted at the top level.
-	okFields := New("real message", WithErrorCode("E1010"), WithField("custom", "value")).(*CustomError)
+	okFields := New("real message", WithErrorCode(code), WithField("custom", "value")).(*CustomError)
 	b, err := json.Marshal(okFields)
 	require.NoError(t, err)
 
-	var m map[string]interface{}
+	var m map[string]any
 	require.NoError(t, json.Unmarshal(b, &m))
 	assert.Equal(t, "value", m["custom"])
-	assert.Equal(t, "E1010", m["code"])
+	assert.Equal(t, code, m["code"])
 
 	// Bad path (the bug): a field named like a reserved key must NOT override
 	// the structural value.
 	hijack := New(
 		"real message",
-		WithErrorCode("E1010"),
+		WithErrorCode(code),
 		WithStatusCode(http.StatusBadRequest),
 		WithField("code", "HIJACKED"),
 		WithField("message", "HIJACKED"),
@@ -116,7 +116,7 @@ func TestFix_MarshalJSON_FieldsDoNotClobberReservedKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(b, &m))
 
-	assert.Equal(t, "E1010", m["code"], "field must not clobber code")
+	assert.Equal(t, code, m["code"], "field must not clobber code")
 	assert.Equal(t, "real message", m["message"], "field must not clobber message")
 	assert.Equal(t, float64(http.StatusBadRequest), m["statusCode"], "field must not clobber statusCode")
 
@@ -145,14 +145,14 @@ func TestFix_MarshalJSON_FieldsDoNotClobberReservedKeys(t *testing.T) {
 
 func TestFix_WithFields_Merges(t *testing.T) {
 	// Happy path: all keys present.
-	e := New("message", WithFields(map[string]interface{}{"a": 1, "b": 2})).(*CustomError)
+	e := New("message", WithFields(map[string]any{"a": 1, "b": 2})).(*CustomError)
 	assertField(t, e, "a", 1)
 	assertField(t, e, "b", 2)
 
 	// Bad path (the bug): WithField then WithFields must keep both.
 	e = New("message",
 		WithField("a", 1),
-		WithFields(map[string]interface{}{"b": 2}),
+		WithFields(map[string]any{"b": 2}),
 	).(*CustomError)
 	assertField(t, e, "a", 1)
 	assertField(t, e, "b", 2)
@@ -160,20 +160,20 @@ func TestFix_WithFields_Merges(t *testing.T) {
 	// Edge: an empty map preserves existing fields (and adds no dangling state).
 	e = New("message",
 		WithField("a", 1),
-		WithFields(map[string]interface{}{}),
+		WithFields(map[string]any{}),
 	).(*CustomError)
 	assertField(t, e, "a", 1)
 
 	// Edge: WithFields twice merges; same key is overwritten with the latest.
 	e = New("message",
-		WithFields(map[string]interface{}{"a": 1}),
-		WithFields(map[string]interface{}{"a": 99, "b": 2}),
+		WithFields(map[string]any{"a": 1}),
+		WithFields(map[string]any{"a": 99, "b": 2}),
 	).(*CustomError)
 	assertField(t, e, "a", 99)
 	assertField(t, e, "b", 2)
 }
 
-func assertField(t *testing.T, e *CustomError, key string, want interface{}) {
+func assertField(t *testing.T, e *CustomError, key string, want any) {
 	t.Helper()
 
 	require.NotNil(t, e.Fields)
@@ -189,30 +189,30 @@ func assertField(t *testing.T, e *CustomError, key string, want interface{}) {
 
 func TestFix_CatalogGet_AppliesOptsAndReturnsCopy(t *testing.T) {
 	c := MustNewCatalog("myapp")
-	c.MustSet("E1010", "original message")
+	c.MustSet(code, "original message")
 
 	// Happy path.
-	got, err := c.Get("E1010")
+	got, err := c.Get(code)
 	require.NoError(t, err)
 	assert.Equal(t, "original message", got.Message)
 
 	// Bad path (the bug 1): opts passed to Get/MustGet must be applied.
-	withOpt := c.MustGet("E1010", WithStatusCode(http.StatusTeapot))
+	withOpt := c.MustGet(code, WithStatusCode(http.StatusTeapot))
 	assert.Equal(t, http.StatusTeapot, withOpt.StatusCode)
 
 	// The stored entry must be unaffected by the applied opt.
-	stored, err := c.Get("E1010")
+	stored, err := c.Get(code)
 	require.NoError(t, err)
 	assert.NotEqual(t, http.StatusTeapot, stored.StatusCode)
 
 	// Bad path (the bug 2): mutating the returned error must not corrupt the
 	// catalog, and two Gets must return distinct pointers.
-	got1, _ := c.Get("E1010")
-	got2, _ := c.Get("E1010")
+	got1, _ := c.Get(code)
+	got2, _ := c.Get(code)
 	assert.True(t, got1 != got2, "Get must return distinct copies")
 
 	got1.SetMessage("MUTATED")
-	fresh, _ := c.Get("E1010")
+	fresh, _ := c.Get(code)
 	assert.Equal(t, "original message", fresh.Message, "catalog entry must not be mutated")
 
 	// Bad path: not found / invalid code.
@@ -233,7 +233,7 @@ func TestFix_CatalogGet_AppliesOptsAndReturnsCopy(t *testing.T) {
 func TestFix_ErrorCodeRegex_Anchored(t *testing.T) {
 	// Happy path: legitimate codes are accepted.
 	for _, code := range []string{
-		"E1010", "INVALID_REQUEST_BODY", "ERR_INVALID_HARD_DRIVE_PATH",
+		code, "INVALID_REQUEST_BODY", "ERR_INVALID_HARD_DRIVE_PATH",
 		"CE_ERR_INVALID_LANG_CODE", "ERR_A1_B2", "E12345678", "AbCd123", "X", "_",
 	} {
 		_, err := NewErrorCode(code)
@@ -279,14 +279,14 @@ func TestFix_LanguageRegex_Anchored(t *testing.T) {
 //////
 
 func TestFix_From_DoesNotMutateOriginal(t *testing.T) {
-	sentinel := New("sentinel error", WithErrorCode("E1010")).(*CustomError)
+	sentinel := New("sentinel error", WithErrorCode(code)).(*CustomError)
 
 	// Happy path: the returned error has the new options applied.
 	modified := From(sentinel, WithErrorCode("E9999")).(*CustomError)
 	assert.Equal(t, "E9999", modified.Code)
 
 	// Bad path (the bug): the original sentinel must be unchanged.
-	assert.Equal(t, "E1010", sentinel.Code, "From must not mutate the original error")
+	assert.Equal(t, code, sentinel.Code, "From must not mutate the original error")
 
 	// Edge: From on a non-CustomError wraps it, applies opts, and stays
 	// chain-compatible.
@@ -308,13 +308,13 @@ func TestFix_From_DoesNotMutateOriginal(t *testing.T) {
 
 func TestFix_EmptyTagsFields_NoDanglingOutput(t *testing.T) {
 	// Bad path (the bug): empty (but non-nil) tags and fields must not render.
-	e := New("boom", WithTag(), WithFields(map[string]interface{}{})).(*CustomError)
+	e := New("boom", WithTag(), WithFields(map[string]any{})).(*CustomError)
 	assert.Equal(t, "boom", e.Error())
 	assert.Equal(t, "boom", e.APIError())
 
 	// Edge: only-empty-tags and only-empty-fields independently produce nothing.
 	assert.Equal(t, "boom", New("boom", WithTag()).(*CustomError).Error())
-	assert.Equal(t, "boom", New("boom", WithFields(map[string]interface{}{})).(*CustomError).Error())
+	assert.Equal(t, "boom", New("boom", WithFields(map[string]any{})).(*CustomError).Error())
 
 	// Edge: MarshalJSON must omit an empty "tags" key.
 	b, err := json.Marshal(e)
@@ -435,7 +435,7 @@ func TestFix_ItalianFailedToSpelling(t *testing.T) {
 //////
 
 func TestFix_NoLanguageErrorTypeMapInJSON(t *testing.T) {
-	b, err := json.Marshal(New("a message", WithErrorCode("E1010")).(*CustomError))
+	b, err := json.Marshal(New("a message", WithErrorCode(code)).(*CustomError))
 	require.NoError(t, err)
 	assert.NotContains(t, string(b), "languageErrorTypeMap")
 }
@@ -451,7 +451,7 @@ func TestFix_ConcurrentNewIsRaceFree(t *testing.T) {
 
 	for i := range n {
 		go func(i int) {
-			results <- New(fmt.Sprintf("message %d", i), WithErrorCode("E1010"), WithStatusCode(http.StatusBadRequest))
+			results <- New(fmt.Sprintf("message %d", i), WithErrorCode(code), WithStatusCode(http.StatusBadRequest))
 		}(i)
 	}
 
@@ -539,7 +539,7 @@ func TestFix_PrependOptions_NoAliasing(t *testing.T) {
 	source := []Option{mk("b"), mk("c")}
 	result := prependOptions(source, mk("a"))
 
-	ce := &CustomError{}
+	ce := new(CustomError)
 	for _, o := range result {
 		o(ce)
 	}
@@ -593,7 +593,7 @@ func TestFix_Is_NonComparableNoPanic(t *testing.T) {
 //////
 
 func TestFix_Wrap_PreservesIdentity(t *testing.T) {
-	primary := New("primary", WithErrorCode("E1010"))
+	primary := New("primary", WithErrorCode(code))
 	extra1 := errors.New("extra one")
 	extra2 := errors.New("extra two")
 
@@ -610,7 +610,7 @@ func TestFix_Wrap_PreservesIdentity(t *testing.T) {
 	// errors.As can still reach the wrapped CustomError.
 	var cE *CustomError
 	assert.True(t, errors.As(wrapped, &cE))
-	assert.Equal(t, "E1010", cE.Code)
+	assert.Equal(t, code, cE.Code)
 
 	// Edge: no extra errors.
 	only := Wrap(primary)
@@ -708,7 +708,7 @@ func TestFix_CatalogSet_NilEntryRejected(t *testing.T) {
 //////
 
 func TestFix_Wrap_NilSafety(t *testing.T) {
-	primary := New("primary", WithErrorCode("E1010"))
+	primary := New("primary", WithErrorCode(code))
 	extra := errors.New("extra")
 
 	// Bad path (pre-fix: Error() nil-panicked): nil customError.
@@ -736,15 +736,15 @@ func TestFix_Wrap_NilSafety(t *testing.T) {
 
 func TestFix_Copy_NilSafety(t *testing.T) {
 	// Bad path (pre-fix: nil-panicked).
-	target := &CustomError{}
+	target := new(CustomError)
 	assert.Same(t, target, Copy(nil, target))
 
 	// Edge: nil target gets a fresh CustomError.
-	src := Factory("some message", WithErrorCode("E1010"))
+	src := Factory("some message", WithErrorCode(code))
 	copied := Copy(src, nil)
 	require.NotNil(t, copied)
 	assert.Equal(t, "some message", copied.Message)
-	assert.Equal(t, "E1010", copied.Code)
+	assert.Equal(t, code, copied.Code)
 
 	// Edge: both nil.
 	assert.NotNil(t, Copy(nil, nil))
@@ -759,7 +759,7 @@ func TestFix_IsHelpers_TraverseChain(t *testing.T) {
 	cE := New(
 		"some message",
 		WithStatusCode(http.StatusNotFound),
-		WithErrorCode("E1010"),
+		WithErrorCode(code),
 		WithRetryable(true),
 	)
 
@@ -770,12 +770,12 @@ func TestFix_IsHelpers_TraverseChain(t *testing.T) {
 	} {
 		assert.True(t, IsCustomError(wrapped), name)
 		assert.True(t, IsHTTPStatus(wrapped, http.StatusNotFound), name)
-		assert.True(t, IsErrorCode(wrapped, "E1010"), name)
+		assert.True(t, IsErrorCode(wrapped, code), name)
 		assert.True(t, IsRetryable(wrapped), name)
 
 		found, ok := To(wrapped)
 		require.True(t, ok, name)
-		assert.Equal(t, "E1010", found.Code, name)
+		assert.Equal(t, code, found.Code, name)
 	}
 
 	// Happy path: direct CustomError still matches.
@@ -786,7 +786,7 @@ func TestFix_IsHelpers_TraverseChain(t *testing.T) {
 	plain := errors.New("plain")
 	assert.False(t, IsCustomError(plain))
 	assert.False(t, IsHTTPStatus(plain, http.StatusNotFound))
-	assert.False(t, IsErrorCode(plain, "E1010"))
+	assert.False(t, IsErrorCode(plain, code))
 	assert.False(t, IsRetryable(plain))
 
 	// Edge: From still only treats a DIRECT CustomError specially - wrapping
@@ -802,7 +802,7 @@ func TestFix_IsHelpers_TraverseChain(t *testing.T) {
 
 func TestFix_Fields_DeterministicOrder(t *testing.T) {
 	build := func() error {
-		return New("some message", WithFields(map[string]interface{}{
+		return New("some message", WithFields(map[string]any{
 			"zulu":  1,
 			"alpha": 2,
 			"mike":  3,
@@ -825,7 +825,7 @@ func TestFix_Fields_DeterministicOrder(t *testing.T) {
 func TestFix_ConcurrentSharedErrorUsage(t *testing.T) {
 	factory := Factory(
 		"some message",
-		WithErrorCode("E1010"),
+		WithErrorCode(code),
 		WithTag("tag1", "tag2"),
 		WithField("key1", "value1"),
 	)
@@ -836,11 +836,7 @@ func TestFix_ConcurrentSharedErrorUsage(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range 50 {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			// Factory methods on a shared error.
 			err := factory.NewFailedToError(WithField("goroutine", i), WithTag("extra"))
 			_ = err.Error()
@@ -848,14 +844,14 @@ func TestFix_ConcurrentSharedErrorUsage(t *testing.T) {
 			// Catalog reads return independent copies.
 			cE := catalog.MustGet("SOME_CODE", WithField("goroutine", i))
 			_ = cE.Error()
-			_, _ = json.Marshal(cE) //nolint:errchkjson
+			_, _ = json.Marshal(cE)
 
 			// From on a shared sentinel returns a copy.
 			_ = From(factory, WithField("goroutine", i)).Error()
 
 			// Template reads.
 			_, _ = GetTemplate("en", FailedTo.String())
-		}()
+		})
 	}
 
 	wg.Wait()

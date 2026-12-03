@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Changed
+- Updated the validator and test dependencies. The minimum Go version is now
+  1.26.11. Development and CI use Go 1.27.4.
+- The Go workflow runs `make ci`, matching the local lint, test, and coverage checks.
+
 ## [2.2.0] - 2026-07-03
 ### Added
 - `Catalog` now implements `json.Marshaler`: `json.Marshal(catalog)` produces

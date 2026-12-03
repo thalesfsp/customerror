@@ -19,11 +19,11 @@ func TestNewCatalog(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "Should work",
+			name: shouldWork,
 			args: args{
 				name: "myapp",
 			},
-			want:    &Catalog{},
+			want:    new(Catalog),
 			wantErr: false,
 		},
 	}

@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	shouldWork               = "Should work"
+	occurredMessage          = "An error occurred"
 	failedCreateSomethingMsg = "Failed to create something"
 	code                     = "E1010"
 	statusCode               = http.StatusNotFound
@@ -40,7 +42,7 @@ func TestNewLowLevel(t *testing.T) {
 	}{
 		{
 			name: "should work - with message",
-			args: args{message: failedCreateSomethingMsg},
+			args: args{message: failedCreateSomethingMsg, opts: nil},
 			want: failedCreateSomethingMsg,
 		},
 		{
@@ -112,11 +114,11 @@ func TestNewLowLevel(t *testing.T) {
 }
 
 func TestBuiltin(t *testing.T) {
-	ErrFailedToCreateFile := NewFailedToError("create file", WithErrorCode("E1010"))
-	ErrInvalidPath := NewInvalidError("path", WithErrorCode("E1010"))
-	ErrMissingPath := NewMissingError("path", WithErrorCode("E1010"))
-	ErrRequiredPath := NewRequiredError("path is", WithErrorCode("E1010"))
-	ErrNotFound := NewHTTPError(http.StatusNotFound, WithErrorCode("E1010"))
+	ErrFailedToCreateFile := NewFailedToError("create file", WithErrorCode(code))
+	ErrInvalidPath := NewInvalidError("path", WithErrorCode(code))
+	ErrMissingPath := NewMissingError("path", WithErrorCode(code))
+	ErrRequiredPath := NewRequiredError("path is", WithErrorCode(code))
+	ErrNotFound := NewHTTPError(http.StatusNotFound, WithErrorCode(code))
 
 	testFunc := func(e error) error { return e }
 
@@ -133,7 +135,7 @@ func TestBuiltin(t *testing.T) {
 	}{
 		{
 			name:               "Should work - ErrFailedToCreateFile",
-			expectedCode:       "E1010",
+			expectedCode:       code,
 			expectedStatusCode: http.StatusInternalServerError,
 			args: args{
 				err: ErrFailedToCreateFile,
@@ -143,7 +145,7 @@ func TestBuiltin(t *testing.T) {
 		},
 		{
 			name:               "Should work - ErrInvalidPath",
-			expectedCode:       "E1010",
+			expectedCode:       code,
 			expectedStatusCode: http.StatusBadRequest,
 			args: args{
 				err: ErrInvalidPath,
@@ -153,7 +155,7 @@ func TestBuiltin(t *testing.T) {
 		},
 		{
 			name:               "Should work - ErrMissingPath",
-			expectedCode:       "E1010",
+			expectedCode:       code,
 			expectedStatusCode: http.StatusBadRequest,
 			args: args{
 				err: ErrMissingPath,
@@ -163,7 +165,7 @@ func TestBuiltin(t *testing.T) {
 		},
 		{
 			name:               "Should work - ErrRequiredPath",
-			expectedCode:       "E1010",
+			expectedCode:       code,
 			expectedStatusCode: http.StatusBadRequest,
 			args: args{
 				err: ErrRequiredPath,
@@ -173,7 +175,7 @@ func TestBuiltin(t *testing.T) {
 		},
 		{
 			name:               "Should work - ErrNotFound",
-			expectedCode:       "E1010",
+			expectedCode:       code,
 			expectedStatusCode: http.StatusNotFound,
 			args: args{
 				err: ErrNotFound,
@@ -199,8 +201,8 @@ func TestBuiltin(t *testing.T) {
 				t.Errorf(`Expected message to be "%v", got "%v"`, tt.want, err)
 			}
 
-			var errAs *CustomError
-			if errors.As(err, &errAs) {
+			errAs, ok := errors.AsType[*CustomError](err)
+			if ok {
 				if !strings.Contains(errAs.Message, tt.wantAs) {
 					t.Errorf(`Expected message to be (As)"%v", got "%v"`, tt.wantAs, errAs.Message)
 				}
@@ -235,7 +237,7 @@ func TestCustomError_Unwrap(t *testing.T) {
 		want    string
 	}{
 		{
-			name: "Should work",
+			name: shouldWork,
 			fields: fields{
 				Code:       "",
 				Err:        errors.New("Wrapped error"),
@@ -249,10 +251,17 @@ func TestCustomError_Unwrap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cE := &CustomError{
-				Code:       tt.fields.Code,
-				Err:        tt.fields.Err,
-				Message:    tt.fields.Message,
-				StatusCode: tt.fields.StatusCode,
+				Code:               tt.fields.Code,
+				Err:                tt.fields.Err,
+				Fields:             nil,
+				Message:            tt.fields.Message,
+				LanguageMessageMap: nil,
+				Retryable:          false,
+				Retried:            false,
+				StatusCode:         tt.fields.StatusCode,
+				Tags:               nil,
+				ignore:             false,
+				language:           "",
 			}
 			err := cE.Unwrap()
 
@@ -364,20 +373,34 @@ func Test_CustomError_MarshalJSON(t *testing.T) {
 		{
 			name: "with all fields",
 			cE: &CustomError{
-				Code:       "E1010",
-				Err:        errors.New("Some error"),
-				Fields:     &fields,
-				Message:    "An error occurred",
-				StatusCode: http.StatusBadRequest,
-				Tags:       newSet("tag1", "tag2"),
-				ignore:     false,
+				Code:               code,
+				Err:                errors.New("Some error"),
+				Fields:             &fields,
+				Message:            occurredMessage,
+				LanguageMessageMap: nil,
+				Retryable:          false,
+				Retried:            false,
+				StatusCode:         http.StatusBadRequest,
+				Tags:               newSet("tag1", "tag2"),
+				ignore:             false,
+				language:           "",
 			},
 			expected: `{"code":"E1010","field1":"value1","field2":2,"message":"An error occurred. Original Error: Some error","statusCode":400,"tags":["tag1","tag2"]}`,
 		},
 		{
 			name: "with message only",
 			cE: &CustomError{
-				Message: "An error occurred",
+				Code:               "",
+				Err:                nil,
+				Fields:             nil,
+				Message:            occurredMessage,
+				LanguageMessageMap: nil,
+				Retryable:          false,
+				Retried:            false,
+				StatusCode:         0,
+				Tags:               nil,
+				ignore:             false,
+				language:           "",
 			},
 			expected: `{"message":"An error occurred"}`,
 		},
@@ -405,22 +428,36 @@ func Test_CustomError_Error(t *testing.T) {
 		{
 			name: "with all fields",
 			cE: &CustomError{
-				Code:       "E1010",
-				Err:        errors.New("Some error"),
-				Fields:     &fields,
-				Message:    "An error occurred",
-				StatusCode: http.StatusBadRequest,
-				Tags:       newSet("tag1", "tag2"),
-				ignore:     false,
+				Code:               code,
+				Err:                errors.New("Some error"),
+				Fields:             &fields,
+				Message:            occurredMessage,
+				LanguageMessageMap: nil,
+				Retryable:          false,
+				Retried:            false,
+				StatusCode:         http.StatusBadRequest,
+				Tags:               newSet("tag1", "tag2"),
+				ignore:             false,
+				language:           "",
 			},
-			expected: []string{"E1010", "An error occurred", "Original Error: Some error", "Tags", "tag1", "tag2", "Fields:", "field1=value1", "field2=2"},
+			expected: []string{code, occurredMessage, "Original Error: Some error", "Tags", "tag1", "tag2", "Fields:", "field1=value1", "field2=2"},
 		},
 		{
 			name: "with message only",
 			cE: &CustomError{
-				Message: "An error occurred",
+				Code:               "",
+				Err:                nil,
+				Fields:             nil,
+				Message:            occurredMessage,
+				LanguageMessageMap: nil,
+				Retryable:          false,
+				Retried:            false,
+				StatusCode:         0,
+				Tags:               nil,
+				ignore:             false,
+				language:           "",
 			},
-			expected: []string{"An error occurred"},
+			expected: []string{occurredMessage},
 		},
 	}
 
@@ -449,7 +486,7 @@ func Test_From(t *testing.T) {
 	}
 
 	// Create a custom error that will be modified later.
-	cE := New("An error occurred", WithErrorCode("E1010"), WithStatusCode(http.StatusBadRequest))
+	cE := New(occurredMessage, WithErrorCode(code), WithStatusCode(http.StatusBadRequest))
 
 	// Simulate throwing it.
 	err := throwIt(cE)

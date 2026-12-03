@@ -53,9 +53,10 @@ the `/v2` suffix; the package name is still `customerror`).
   `newSet()` - positional `&Set{…}` literals no longer compile (mutex field).
 
 ## Build / test / lint
-- `make test` / `make coverage` — `go test -race -cover` (passes; ~93%).
+- `mise exec -- make ci` runs the same lint, race tests, and coverage targets
+  as the Go workflow.
 - `make lint` — golangci-lint with `.golangci.yml` (**v2 format**, `default: all`).
-  CI pins **golangci-lint v2.5.0** + **Go 1.25** (`.github/workflows/go.yml`,
+  CI pins **golangci-lint v2.15.0** + **Go 1.27.4** (`.github/workflows/go.yml`,
   `golangci/golangci-lint-action@v8`). A modern (v2.x) golangci-lint runs the
   config directly — no version gymnastics needed.
   - Since v2.2.0 the config adopts `noinlineerr` (no
@@ -67,10 +68,11 @@ the `/v2` suffix; the package name is still `customerror`).
     exception (test files are already excluded) or `//nolint:gosmopolitan`.
 
 ## Dependency policy
-- Tracks the **latest** releases (go.mod `go` directive is `1.25.0`, matching CI).
+- Tracks the **latest** releases. The minimum supported Go version is `1.26.11`;
+  local development and CI pin Go `1.27.4`.
   When bumping, confirm a candidate's required Go via
   `curl -s https://proxy.golang.org/<module>/@v/<ver>.mod | grep '^go '` and keep
-  it ≤ the CI Go. Do NOT add a `toolchain` directive (a library shouldn't pin one).
+  it ≤ the module minimum and CI Go. Do NOT add a `toolchain` directive (a library shouldn't pin one).
 
 ## CI & releases
 - The workflow runs ONLY on push to `main` and PRs targeting `main`. Pushing a

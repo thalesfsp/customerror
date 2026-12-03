@@ -43,13 +43,9 @@ func TestSetConcurrency_WithTagWhileReading(t *testing.T) {
 	// Writers: each applies its own tag via WithTag on the SAME instance
 	// (re-adding "tag-00" concurrently is fine - it's a set).
 	for i := range writers {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			WithTag(fmt.Sprintf("tag-%02d", i))(cE)
-		}()
+		})
 	}
 
 	// Readers: Error() and json.Marshal run concurrently with the writers.
@@ -119,7 +115,7 @@ func TestSetConcurrency_MixedAPI(t *testing.T) {
 			_ = s.Empty()
 			_ = s.String()
 
-			s.Each(func(_ int, value interface{}) {
+			s.Each(func(_ int, value any) {
 				assert.NotNil(t, value)
 			})
 		}()
@@ -137,13 +133,9 @@ func TestSetConcurrency_MixedAPI(t *testing.T) {
 	half := items / 2
 
 	for i := range half {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			s.Remove(fmt.Sprintf("item-%02d", i))
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -166,8 +158,32 @@ func TestSetConcurrency_MixedAPI(t *testing.T) {
 func TestSetConcurrency_CopySharedTagsNoDeadlock(t *testing.T) {
 	shared := newSet("a", "b")
 
-	src := &CustomError{Message: "source error", Tags: shared}
-	target := &CustomError{Message: "target error", Tags: shared}
+	src := &CustomError{
+		Code:               "",
+		Err:                nil,
+		Fields:             nil,
+		Message:            "source error",
+		LanguageMessageMap: nil,
+		Retryable:          false,
+		Retried:            false,
+		StatusCode:         0,
+		Tags:               shared,
+		ignore:             false,
+		language:           "",
+	}
+	target := &CustomError{
+		Code:               "",
+		Err:                nil,
+		Fields:             nil,
+		Message:            "target error",
+		LanguageMessageMap: nil,
+		Retryable:          false,
+		Retried:            false,
+		StatusCode:         0,
+		Tags:               shared,
+		ignore:             false,
+		language:           "",
+	}
 
 	done := make(chan struct{})
 
@@ -200,13 +216,9 @@ func TestSetConcurrency_StringDeterminism(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for _, tag := range []string{"c", "a", "b"} {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			s.Add(tag)
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -231,7 +243,7 @@ func TestSetConcurrency_EmptySetDoesNotPanic(t *testing.T) {
 
 		called := false
 
-		s.Each(func(_ int, _ interface{}) {
+		s.Each(func(_ int, _ any) {
 			called = true
 		})
 

@@ -144,7 +144,7 @@ func TestCoverage_MarshalJSON_Branches(t *testing.T) {
 	b, err := json.Marshal(cE)
 	require.NoError(t, err)
 
-	var m map[string]interface{}
+	var m map[string]any
 	require.NoError(t, json.Unmarshal(b, &m))
 
 	assert.Equal(t, "some message", m["message"])
@@ -181,9 +181,21 @@ func TestCoverage_APIError_Branches(t *testing.T) {
 //////
 
 func TestCoverage_Copy_Flags(t *testing.T) {
-	src := &CustomError{Message: "some message", Retried: true, ignore: true}
+	src := &CustomError{
+		Code:               "",
+		Err:                nil,
+		Fields:             nil,
+		Message:            "some message",
+		LanguageMessageMap: nil,
+		Retryable:          false,
+		Retried:            true,
+		StatusCode:         0,
+		Tags:               nil,
+		ignore:             true,
+		language:           "",
+	}
 
-	target := Copy(src, &CustomError{})
+	target := Copy(src, new(CustomError))
 
 	assert.True(t, target.Retried)
 	assert.True(t, target.ignore)

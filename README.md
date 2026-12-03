@@ -4,6 +4,8 @@
 
 ## Install
 
+Requires Go 1.26.11 or later. Local development and CI use Go 1.27.4.
+
 `$ go get github.com/thalesfsp/customerror/v2@latest`
 
 Import it (the package name remains `customerror`):

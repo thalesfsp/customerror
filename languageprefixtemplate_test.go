@@ -16,7 +16,7 @@ func TestGetTemplate(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "Should work",
+			name: shouldWork,
 			args: args{
 				language:  "en",
 				errorType: string(FailedTo),
@@ -25,7 +25,7 @@ func TestGetTemplate(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "Should work",
+			name: shouldWork,
 			args: args{
 				language:  "es",
 				errorType: string(FailedTo),
@@ -54,7 +54,7 @@ func TestSetErrorTypePrefixTemplateMap(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "Should work",
+			name:    shouldWork,
 			wantErr: false,
 		},
 	}

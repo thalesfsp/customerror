@@ -94,7 +94,7 @@ func TestE2E_HTTPAPIErrorFlow(t *testing.T) {
 	body, err := io.ReadAll(resp2.Body)
 	require.NoError(t, err)
 
-	var got map[string]interface{}
+	var got map[string]any
 	require.NoError(t, json.Unmarshal(body, &got))
 
 	assert.Equal(t, "user", got["message"])

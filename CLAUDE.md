@@ -7,10 +7,11 @@ the `/v2` suffix; the package name is still `customerror`).
 
 ## Layout
 - `customerror.go` — core `CustomError` type; `Error()/APIError()/JustError()`;
-  `MarshalJSON`; `Is`/`Unwrap`; `Copy`; package funcs (`New`, `Factory`, `From`,
-  `Wrap`, `To`, `IsCustomError`, `IsHTTPStatus`, `IsErrorCode`, `IsRetryable`);
-  instance factory methods (`cE.NewFailedToError/NewInvalidError/NewMissingError/
-  NewRequiredError/NewHTTPError/New`, `FormatError`, `NewChildError`).
+  `MarshalJSON`/`LogValue`; `Is`/`Unwrap() []error`; `Copy`; package funcs
+  (`New`, `Factory`, `From`, `Wrap`, `To`, `IsCustomError`, `IsHTTPStatus`,
+  `IsErrorCode`, `IsRetryable`); instance factory methods (`cE.NewFailedToError/
+  NewInvalidError/NewMissingError/NewRequiredError/NewHTTPError/New`,
+  `FormatError`, `NewChildError`).
 - `builtin.go` — package-level constructors (`NewFailedToError`, `NewInvalidError`,
   `NewMissingError`, `NewRequiredError`, `NewNotFoundError`, `NewHTTPError`).
 - `options.go` — functional options + `prependOptions`.
@@ -43,14 +44,20 @@ the `/v2` suffix; the package name is still `customerror`).
 - The template singleton (`languageprefixtemplate.go`) is package-global and
   persists across tests. In tests, register/use UNIQUE language codes (e.g.
   "xy", "qq") so you don't pollute other tests.
-- `New`/`Factory` PANIC (recoverable) on invalid attributes: message `gte=3`,
-  code `gte=2`, status `100..511`. They must NEVER call `os.Exit`/`log.Fatalf`.
-- `From(*CustomError, …)` returns a modified COPY (never mutates the original);
-  so `errors.Is(From(x,…), x)` is false for a `*CustomError` input.
-- Since v2.2.0 `Catalog.Set` stamps the code on the stored entry, so
-  catalog-derived errors print with the `CODE: ` prefix (an explicit
-  `WithErrorCode` wins). `Set` (Tags) construction goes through the unexported
-  `newSet()` - positional `&Set{…}` literals no longer compile (mutex field).
+- `New`/`Factory` do NOT panic on short/empty messages, short codes, or
+  unassigned/non-standard HTTP status codes (such as `200` `"ok"` or `520`).
+  They never call `os.Exit`/`log.Fatalf`.
+- `From(nil)` safely returns `nil`. `From(err, …)` flattens any wrapped
+  `*CustomError` via `errors.As` into an immutable copy-on-decorate (never
+  mutating the original) while keeping `err` as the wrapped cause.
+- `*CustomError` implements `slog.LogValuer` (`LogValue`), emitting safe
+  structural fields by default without leaking `Fields` or wrapped causes
+  unless `WithLogFields(true)` / `WithLogCauses(true)` are enabled.
+- `Catalog.Set` stamps the validated, case-preserving error code on the stored
+  entry (`Code`), so catalog-derived errors print with the `CODE: ` prefix (an
+  explicit `WithErrorCode` wins). `Set` (Tags) construction goes through the
+  unexported `newSet()` - positional `&Set{…}` literals no longer compile (mutex
+  field).
 
 ## Build / test / lint
 - `mise exec -- make ci` runs the same lint, race tests, and coverage targets

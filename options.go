@@ -51,6 +51,41 @@ func WithError(err error) Option {
 	}
 }
 
+// WithErrors attaches one or more additional causes or sentinel errors to be
+// exposed through `Unwrap() []error` and matched by `errors.Is` / `errors.As`.
+// Nil and duplicate errors are ignored.
+func WithErrors(errs ...error) Option {
+	return func(cE *CustomError) {
+		cE.causes = appendUniqueErrors(cE.causes, errs...)
+	}
+}
+
+// WithConciseError configures `Error()` to return only the concise `Message`
+// without prepending `Code` or appending causes, tags, fields, or retry state.
+func WithConciseError(enabled bool) Option {
+	return func(cE *CustomError) {
+		cE.conciseError = enabled
+	}
+}
+
+// WithLogFields controls whether `LogValue()` includes `Fields` when logging
+// via `log/slog`. By default `Fields` are omitted to prevent leaking internal
+// data into structured logs.
+func WithLogFields(enabled bool) Option {
+	return func(cE *CustomError) {
+		cE.logFields = enabled
+	}
+}
+
+// WithLogCauses controls whether `LogValue()` includes wrapped causes when
+// logging via `log/slog`. By default wrapped causes are omitted to prevent
+// leaking internal errors into structured logs.
+func WithLogCauses(enabled bool) Option {
+	return func(cE *CustomError) {
+		cE.logCauses = enabled
+	}
+}
+
 // WithMessage allows to specify the error message.
 func WithMessage(msg string) Option {
 	return func(cE *CustomError) {
@@ -88,19 +123,21 @@ func WithIgnoreFunc(f func(cE *CustomError) bool) Option {
 	}
 }
 
-// WithIgnoreString ignores an error if the error message, or the the underlying
-// error message contains the specified string.
-//
-//nolint:dupword
+// WithIgnoreString ignores an error if the error message, or any underlying
+// wrapped cause message, contains the specified string.
 func WithIgnoreString(s ...string) Option {
 	return WithIgnoreFunc(func(cE *CustomError) bool {
+		causes := cE.Unwrap()
+
 		for _, str := range s {
 			if strings.Contains(cE.Message, str) {
 				return true
 			}
 
-			if cE.Err != nil && strings.Contains(cE.Err.Error(), str) {
-				return true
+			for _, cause := range causes {
+				if strings.Contains(cause.Error(), str) {
+					return true
+				}
 			}
 		}
 

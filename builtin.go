@@ -72,7 +72,12 @@ func NewNotFoundError(message string, opts ...Option) error {
 
 // NewHTTPError is the building block for simple HTTP errors, e.g.: Not Found.
 func NewHTTPError(statusCode int, opts ...Option) error {
-	return New(strings.ToLower(http.StatusText(statusCode)), prependOptions(
+	msg := strings.ToLower(http.StatusText(statusCode))
+	if msg == "" {
+		msg = fmt.Sprintf("http %d", statusCode)
+	}
+
+	return New(msg, prependOptions(
 		opts,
 		WithStatusCode(statusCode),
 	)...)

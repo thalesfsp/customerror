@@ -2,10 +2,10 @@
 // Use of this source code is governed by a MIT
 // license that can be found in the LICENSE file.
 
-// Tests for the v2.2.0 catalog features. Each block covers a happy path, a
-// bad path, and edge cases:
-//   - `Catalog.Set` stamps the validated, uppercased code on the stored entry
-//     unless an explicit `WithErrorCode` was provided.
+// Tests for the catalog features. Each block covers a happy path, a bad path,
+// and edge cases:
+//   - `Catalog.Set` stamps the validated, case-preserving code on the stored
+//     entry unless an explicit `WithErrorCode` was provided.
 //   - `Catalog.MarshalJSON` produces a useful, deterministic JSON
 //     representation of the catalog.
 
@@ -52,12 +52,11 @@ func TestFeature_CatalogSet_CodeOnEntry(t *testing.T) {
 	assert.False(t, IsErrorCode(entry, "KEY_CODE"))
 	assert.Equal(t, "OTHER: some message", entry.Error())
 
-	// Edge: a lowercase input code is uppercased on the entry (NewErrorCode
-	// stores codes uppercased).
+	// Edge: a lowercase input code preserves its casing on the entry.
 	code, err = c.Set("lower_code", "some message")
 	require.NoError(t, err)
-	assert.Equal(t, "LOWER_CODE", code)
-	assert.Equal(t, "LOWER_CODE", c.MustGet("lower_code").Code)
+	assert.Equal(t, "lower_code", code)
+	assert.Equal(t, "lower_code", c.MustGet("lower_code").Code)
 
 	// Edge: when Code == Message, Error() collapses to just the code (no
 	// "CODE: CODE" duplication).

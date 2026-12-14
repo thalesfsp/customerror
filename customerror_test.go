@@ -260,17 +260,21 @@ func TestCustomError_Unwrap(t *testing.T) {
 				Retried:            false,
 				StatusCode:         tt.fields.StatusCode,
 				Tags:               nil,
+				causes:             nil,
+				conciseError:       false,
 				ignore:             false,
 				language:           "",
+				logCauses:          false,
+				logFields:          false,
 			}
-			err := cE.Unwrap()
+			errs := cE.Unwrap()
 
-			if (err != nil) != tt.wantErr {
-				t.Errorf("CustomError.Unwrap() error = %v, wantErr %v", err, tt.wantErr)
+			if (len(errs) > 0) != tt.wantErr {
+				t.Errorf("CustomError.Unwrap() error = %v, wantErr %v", errs, tt.wantErr)
 			}
 
-			if err.Error() != tt.want {
-				t.Errorf("CustomError.Unwrap() message = %v, want %v", err, tt.want)
+			if len(errs) != 1 || errs[0].Error() != tt.want {
+				t.Errorf("CustomError.Unwrap() message = %v, want %v", errs, tt.want)
 			}
 		})
 	}
@@ -342,22 +346,14 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-// Test invalid custom error.
-//
-//nolint:forcetypeassert
+// Test New does not panic on empty/short messages in v2.3.0+.
 func TestNew_InvalidCustomError(t *testing.T) {
 	t.Setenv("CUSTOMERROR_ENVIRONMENT", "testing")
 
-	// Recover from panic, and test error message.
-	defer func() {
-		if r := recover(); r != nil {
-			if !strings.Contains(r.(string), "Invalid custom error") {
-				t.Fatal("Expected panic message to be 'hahaha', got", r)
-			}
-		}
-	}()
-
-	_ = New("")
+	assert.NotPanics(t, func() {
+		err := New("")
+		assert.NotNil(t, err)
+	})
 }
 
 func Test_CustomError_MarshalJSON(t *testing.T) {
@@ -382,8 +378,12 @@ func Test_CustomError_MarshalJSON(t *testing.T) {
 				Retried:            false,
 				StatusCode:         http.StatusBadRequest,
 				Tags:               newSet("tag1", "tag2"),
+				causes:             nil,
+				conciseError:       false,
 				ignore:             false,
 				language:           "",
+				logCauses:          false,
+				logFields:          false,
 			},
 			expected: `{"code":"E1010","field1":"value1","field2":2,"message":"An error occurred. Original Error: Some error","statusCode":400,"tags":["tag1","tag2"]}`,
 		},
@@ -399,8 +399,12 @@ func Test_CustomError_MarshalJSON(t *testing.T) {
 				Retried:            false,
 				StatusCode:         0,
 				Tags:               nil,
+				causes:             nil,
+				conciseError:       false,
 				ignore:             false,
 				language:           "",
+				logCauses:          false,
+				logFields:          false,
 			},
 			expected: `{"message":"An error occurred"}`,
 		},
@@ -437,8 +441,12 @@ func Test_CustomError_Error(t *testing.T) {
 				Retried:            false,
 				StatusCode:         http.StatusBadRequest,
 				Tags:               newSet("tag1", "tag2"),
+				causes:             nil,
+				conciseError:       false,
 				ignore:             false,
 				language:           "",
+				logCauses:          false,
+				logFields:          false,
 			},
 			expected: []string{code, occurredMessage, "Original Error: Some error", "Tags", "tag1", "tag2", "Fields:", "field1=value1", "field2=2"},
 		},
@@ -454,8 +462,12 @@ func Test_CustomError_Error(t *testing.T) {
 				Retried:            false,
 				StatusCode:         0,
 				Tags:               nil,
+				causes:             nil,
+				conciseError:       false,
 				ignore:             false,
 				language:           "",
+				logCauses:          false,
+				logFields:          false,
 			},
 			expected: []string{occurredMessage},
 		},

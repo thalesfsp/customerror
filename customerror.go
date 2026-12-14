@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"sort"
@@ -93,51 +93,28 @@ func Copy(src, target *CustomError) *CustomError {
 		target.ignore = src.ignore
 	}
 
-	// Merge the language messages.
-	if src.LanguageMessageMap != nil {
-		if target.LanguageMessageMap == nil {
-			target.LanguageMessageMap = &sync.Map{}
-		}
-
-		finalLanguageMessageMap := &sync.Map{}
-
-		src.LanguageMessageMap.Range(func(key, value any) bool {
-			finalLanguageMessageMap.Store(key, value)
-
-			return true
-		})
-
-		target.LanguageMessageMap.Range(func(key, value any) bool {
-			finalLanguageMessageMap.Store(key, value)
-
-			return true
-		})
-
-		target.LanguageMessageMap = finalLanguageMessageMap
+	if src.conciseError {
+		target.conciseError = src.conciseError
 	}
 
-	// Merge fields.
-	if src.Fields != nil {
-		if target.Fields == nil {
-			target.Fields = &sync.Map{}
-		}
-
-		finalFields := &sync.Map{}
-
-		src.Fields.Range(func(key, value any) bool {
-			finalFields.Store(key, value)
-
-			return true
-		})
-
-		target.Fields.Range(func(key, value any) bool {
-			finalFields.Store(key, value)
-
-			return true
-		})
-
-		target.Fields = finalFields
+	if src.logFields {
+		target.logFields = src.logFields
 	}
+
+	if src.logCauses {
+		target.logCauses = src.logCauses
+	}
+
+	if len(src.causes) > 0 {
+		mergedCauses := make([]error, 0, len(target.causes)+len(src.causes))
+		mergedCauses = appendUniqueErrors(mergedCauses, target.causes...)
+		mergedCauses = appendUniqueErrors(mergedCauses, src.causes...)
+		target.causes = mergedCauses
+	}
+
+	// Merge the language messages and fields.
+	target.LanguageMessageMap = mergeSyncMaps(src.LanguageMessageMap, target.LanguageMessageMap)
+	target.Fields = mergeSyncMaps(src.Fields, target.Fields)
 
 	// Merge the tags.
 	//
@@ -157,6 +134,33 @@ func Copy(src, target *CustomError) *CustomError {
 	}
 
 	return target
+}
+
+// mergeSyncMaps returns a fresh sync.Map containing entries from src and
+// target (with target entries winning on key collisions). If src is nil, target
+// is returned as-is.
+func mergeSyncMaps(src, target *sync.Map) *sync.Map {
+	if src == nil {
+		return target
+	}
+
+	merged := &sync.Map{}
+
+	src.Range(func(key, value any) bool {
+		merged.Store(key, value)
+
+		return true
+	})
+
+	if target != nil {
+		target.Range(func(key, value any) bool {
+			merged.Store(key, value)
+
+			return true
+		})
+	}
+
+	return merged
 }
 
 // Process fields and add them to the error message. If `fields` is nil or
@@ -209,6 +213,106 @@ func addUserFieldsToJSON(temp map[string]any, fields *sync.Map) {
 
 		return true
 	})
+}
+
+// sameErrorRef reports whether a and b are non-nil, equal comparable error
+// values without panicking on uncomparable dynamic error types.
+//
+//nolint:errorlint
+func sameErrorRef(a, b error) bool {
+	if a == nil || b == nil {
+		return false
+	}
+
+	if !reflect.TypeOf(a).Comparable() || !reflect.TypeOf(b).Comparable() {
+		return false
+	}
+
+	return a == b
+}
+
+// appendUniqueErrors appends non-nil errors to dst, skipping duplicates that
+// already match an entry in dst via sameErrorRef.
+func appendUniqueErrors(dst []error, errs ...error) []error {
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+
+		duplicate := false
+
+		for _, existing := range dst {
+			if sameErrorRef(existing, err) {
+				duplicate = true
+
+				break
+			}
+		}
+
+		if !duplicate {
+			dst = append(dst, err)
+		}
+	}
+
+	return dst
+}
+
+// appendCausesToMessage appends formatted causes to errMsg. Single causes use
+// the original ". Original Error: <err>" format; multiple causes are joined
+// with "; ".
+func appendCausesToMessage(errMsg string, causes []error) string {
+	if len(causes) == 0 {
+		return errMsg
+	}
+
+	if len(causes) == 1 {
+		return fmt.Sprintf("%s. Original Error: %s", errMsg, causes[0].Error())
+	}
+
+	msgs := make([]string, 0, len(causes))
+
+	for _, cause := range causes {
+		msgs = append(msgs, cause.Error())
+	}
+
+	return fmt.Sprintf("%s. Original Error: %s", errMsg, strings.Join(msgs, "; "))
+}
+
+// buildLogFieldAttrs extracts non-empty string keys with non-nil values from
+// fields into a deterministically sorted slice of slog attributes.
+func buildLogFieldAttrs(fields *sync.Map) []slog.Attr {
+	if fields == nil {
+		return nil
+	}
+
+	collected := make(map[string]any)
+	keys := []string{}
+
+	fields.Range(func(k, v any) bool {
+		key, ok := k.(string)
+		if !ok || key == "" || v == nil {
+			return true
+		}
+
+		collected[key] = v
+		keys = append(keys, key)
+
+		return true
+	})
+
+	if len(keys) == 0 {
+		return nil
+	}
+
+	sort.Strings(keys)
+
+	attrs := make([]slog.Attr, 0, len(keys))
+
+	for _, k := range keys {
+		attrs = append(attrs, slog.Any(k, collected[k]))
+	}
+
+	return attrs
 }
 
 // Set is a wrapper around the treeset.Set, providing a collection
@@ -332,7 +436,7 @@ func (s *Set) MarshalJSON() ([]byte, error) {
 // and `StatusCode` can be provided.
 type CustomError struct {
 	// Code can be any custom code, e.g.: E1010.
-	Code string `json:"code,omitempty" validate:"omitempty,gte=2"`
+	Code string `json:"code,omitempty"`
 
 	// Err optionally wraps the original error.
 	Err error `json:"-"`
@@ -340,8 +444,8 @@ type CustomError struct {
 	// Field enhances the error message with more structured information.
 	Fields *sync.Map `json:"fields,omitempty"`
 
-	// Human readable message. Minimum length: 3.
-	Message string `json:"message" validate:"required,gte=3"`
+	// Human readable message.
+	Message string `json:"message"`
 
 	// Message in different languages.
 	LanguageMessageMap LanguageMessageMap `json:"languageMessageMap"`
@@ -352,17 +456,29 @@ type CustomError struct {
 	// Retried indicates if the error has been retried.
 	Retried bool `json:"retried"`
 
-	// StatusCode is a valid HTTP status code, e.g.: 404.
-	StatusCode int `json:"-" validate:"omitempty,gte=100,lte=511"`
+	// StatusCode is an HTTP status code, e.g.: 404.
+	StatusCode int `json:"-"`
 
 	// Tags is a SET of tags which helps to categorize the error.
 	Tags *Set `json:"tags,omitempty"`
+
+	// Additional wrapped causes/sentinels attached via WithErrors.
+	causes []error
+
+	// When true, Error() returns only Message without code/causes/tags/fields.
+	conciseError bool
 
 	// If set to true, the error will be ignored (return nil).
 	ignore bool `json:"-"`
 
 	// Language to be use for the message and prefix.
 	language Language
+
+	// When true, LogValue() includes wrapped causes.
+	logCauses bool
+
+	// When true, LogValue() includes Fields.
+	logFields bool
 }
 
 //////
@@ -370,8 +486,13 @@ type CustomError struct {
 //////
 
 // Error interface implementation returns the properly formatted error message.
-// It will contain `Code`, `Tags`, `Fields` and any wrapped error.
+// It will contain `Code`, `Tags`, `Fields` and any wrapped error unless
+// `WithConciseError(true)` is set, in which case only `Message` is returned.
 func (cE *CustomError) Error() string {
+	if cE.conciseError {
+		return cE.Message
+	}
+
 	errMsg := cE.Message
 
 	if cE.Code != "" {
@@ -382,9 +503,7 @@ func (cE *CustomError) Error() string {
 		}
 	}
 
-	if cE.Err != nil {
-		errMsg = fmt.Errorf("%s. Original Error: %w", errMsg, cE.Err).Error()
-	}
+	errMsg = appendCausesToMessage(errMsg, cE.Unwrap())
 
 	if cE.Tags != nil && !cE.Tags.Empty() {
 		errMsg = fmt.Sprintf("%s. Tags: %s", errMsg, cE.Tags.String())
@@ -403,26 +522,46 @@ func (cE *CustomError) Error() string {
 // equivalent to `err`.
 //
 // SEE https://blog.golang.org/go1.13-errors
-//
-//nolint:errorlint
 func (cE *CustomError) Is(err error) bool {
 	// Preserve the original nil semantics.
-	if cE.Err == nil || err == nil {
-		return cE.Err == err
+	if err == nil {
+		return cE.Err == nil && len(cE.causes) == 0
 	}
 
-	// Guard against panics when comparing non-comparable error values (e.g. an
-	// error whose dynamic type contains a slice or a map).
-	if !reflect.TypeOf(cE.Err).Comparable() || !reflect.TypeOf(err).Comparable() {
-		return false
+	if sameErrorRef(cE.Err, err) {
+		return true
 	}
 
-	return cE.Err == err
+	for _, cause := range cE.causes {
+		if sameErrorRef(cause, err) {
+			return true
+		}
+	}
+
+	return false
 }
 
-// Unwrap interface implementation returns inner error.
-func (cE *CustomError) Unwrap() error {
-	return cE.Err
+// Unwrap returns all wrapped errors (Go 1.20+ multi-error unwrapping), enabling
+// errors.Is and errors.As to match `Err` and every additional cause attached
+// via `WithErrors`.
+func (cE *CustomError) Unwrap() []error {
+	if cE == nil || (cE.Err == nil && len(cE.causes) == 0) {
+		return nil
+	}
+
+	var all []error
+
+	if cE.Err != nil {
+		all = append(all, cE.Err)
+	}
+
+	all = appendUniqueErrors(all, cE.causes...)
+
+	if len(all) == 0 {
+		return nil
+	}
+
+	return all
 }
 
 //////
@@ -466,19 +605,80 @@ func (cE *CustomError) MarshalJSON() ([]byte, error) {
 	return json.Marshal(temp)
 }
 
+// LogValue implements slog.LogValuer. By default it emits only safe structural
+// metadata (`message`, `code`, `statusCode`, `retryable`, `retried`, `tags`)
+// and omits `Fields` and wrapped causes so internal context does not leak into
+// structured logs unless explicitly enabled via `WithLogFields` or
+// `WithLogCauses`.
+func (cE *CustomError) LogValue() slog.Value {
+	if cE == nil {
+		return slog.Value{}
+	}
+
+	attrs := []slog.Attr{
+		slog.String("message", cE.Message),
+	}
+
+	if cE.Code != "" {
+		attrs = append(attrs, slog.String("code", cE.Code))
+	}
+
+	if cE.StatusCode > 0 {
+		attrs = append(attrs, slog.Int("statusCode", cE.StatusCode))
+	}
+
+	if cE.Retryable {
+		attrs = append(attrs, slog.Bool("retryable", cE.Retryable))
+	}
+
+	if cE.Retried {
+		attrs = append(attrs, slog.Bool("retried", cE.Retried))
+	}
+
+	if cE.Tags != nil && !cE.Tags.Empty() {
+		values := cE.Tags.Values()
+		tags := make([]string, 0, len(values))
+
+		for _, v := range values {
+			tags = append(tags, fmt.Sprintf("%v", v))
+		}
+
+		attrs = append(attrs, slog.Any("tags", tags))
+	}
+
+	if cE.logFields {
+		fieldAttrs := buildLogFieldAttrs(cE.Fields)
+		if len(fieldAttrs) > 0 {
+			attrs = append(attrs, slog.Attr{
+				Key:   "fields",
+				Value: slog.GroupValue(fieldAttrs...),
+			})
+		}
+	}
+
+	if cE.logCauses {
+		causes := cE.Unwrap()
+		if len(causes) > 0 {
+			causeMsgs := make([]string, 0, len(causes))
+
+			for _, cause := range causes {
+				causeMsgs = append(causeMsgs, cause.Error())
+			}
+
+			attrs = append(attrs, slog.Any("causes", causeMsgs))
+		}
+	}
+
+	return slog.GroupValue(attrs...)
+}
+
 //////
 // Error message formatting.
 //////
 
 // JustError returns the error message without any additional information.
 func (cE *CustomError) JustError() string {
-	errMsg := cE.Message
-
-	if cE.Err != nil {
-		errMsg = fmt.Errorf("%s. Original Error: %w", errMsg, cE.Err).Error()
-	}
-
-	return errMsg
+	return appendCausesToMessage(cE.Message, cE.Unwrap())
 }
 
 // APIError is like error plus status code information.
@@ -494,16 +694,15 @@ func (cE *CustomError) APIError() string {
 	}
 
 	if cE.StatusCode != 0 {
-		if cE.Message != http.StatusText(cE.StatusCode) {
-			errMsg = fmt.Sprintf("%s (%d - %s)", errMsg, cE.StatusCode, http.StatusText(cE.StatusCode))
+		statusText := http.StatusText(cE.StatusCode)
+		if statusText != "" && cE.Message != statusText {
+			errMsg = fmt.Sprintf("%s (%d - %s)", errMsg, cE.StatusCode, statusText)
 		} else {
 			errMsg = fmt.Sprintf("%s (%d)", errMsg, cE.StatusCode)
 		}
 	}
 
-	if cE.Err != nil {
-		errMsg = fmt.Errorf("%s. Original Error: %w", errMsg, cE.Err).Error()
-	}
+	errMsg = appendCausesToMessage(errMsg, cE.Unwrap())
 
 	if cE.Tags != nil && !cE.Tags.Empty() {
 		errMsg = fmt.Sprintf("%s. Tags: %s", errMsg, cE.Tags.String())
@@ -886,32 +1085,28 @@ func newInternal(opts ...Option) *CustomError {
 
 	// Should use status code if no message is set. Status code should be
 	// priority.
-	if cE.Message == "" && cE.StatusCode > 0 {
-		cE.Message = http.StatusText(cE.StatusCode)
-	} else if cE.Message == "" && cE.Code != "" {
-		cE.Message = cE.Code
+	if cE.Message == "" {
+		switch {
+		case cE.StatusCode > 0 && http.StatusText(cE.StatusCode) != "":
+			cE.Message = http.StatusText(cE.StatusCode)
+		case cE.Code != "":
+			cE.Message = cE.Code
+		case cE.StatusCode != 0:
+			cE.Message = fmt.Sprintf("http %d", cE.StatusCode)
+		}
 	}
 
 	return cE
 }
 
-// New creates a new validated custom error returning it as en `error`.
-//
-// NOTE: Creating an error with invalid attributes (for example, an empty
-// message) is a programming error. In that case New panics (recoverable)
-// rather than terminating the host process - a library must never call
-// os.Exit on its caller's behalf.
+// New creates a new custom error returning it as an `error`. Returns `nil` if
+// an ignore option (`WithIgnoreFunc` / `WithIgnoreString`) triggers.
 func New(message string, opts ...Option) error {
 	cE := newInternal(prependOptions(opts, WithMessage(message))...)
 
 	// Should be able to programatically ignore errors (`WithIgnoreFunc`).
 	if cE.ignore {
 		return nil
-	}
-
-	err := validate.Struct(cE)
-	if err != nil {
-		log.Panicf("Invalid custom error. %s\n", err)
 	}
 
 	return cE
@@ -956,19 +1151,25 @@ func To(err error) (*CustomError, bool) {
 	return cE, true
 }
 
-// From returns a copy of `err` with the given options applied. If `err` is a
-// `CustomError`, the original is left untouched (not mutated) and a modified
-// copy is returned - this makes it safe to use with shared sentinel errors. If
-// `err` isn't a custom error, a new custom error wrapping it (with the given
-// options) is returned.
-//
-// NOTE: Unlike `To`, `From` intentionally only treats a DIRECT `*CustomError`
-// specially - a custom error nested inside another error is wrapped like any
-// other error, so no outer context is ever dropped.
+// From returns a copy of `err` with the given options applied. If `err` is nil,
+// From returns nil. If `err` is or wraps a `*CustomError` (via `errors.As`),
+// the inner `*CustomError` metadata is flattened into a fresh copy (never
+// mutating the original) while preserving `err` as the wrapped cause so outer
+// context and all wrapped sentinels remain reachable through `errors.Is` and
+// `errors.As`. If `err` has no `*CustomError` in its chain, a new `*CustomError`
+// wrapping `err` with the given options is returned.
 //
 //nolint:errorlint
 func From(err error, opts ...Option) error {
+	if err == nil {
+		return nil
+	}
+
 	if cE, ok := err.(*CustomError); ok {
+		if cE == nil {
+			return nil
+		}
+
 		// Operate on a copy so the original error (which may be a shared
 		// sentinel) is never mutated.
 		finalCE := Copy(cE, new(CustomError))
@@ -977,13 +1178,34 @@ func From(err error, opts ...Option) error {
 			opt(finalCE)
 		}
 
+		if finalCE.ignore {
+			return nil
+		}
+
 		return finalCE
 	}
 
-	// WithError properly deals with Golang errors (unwrapping, etc).
-	opts = append(opts, WithError(err))
+	var innerCE *CustomError
 
-	return New(err.Error(), opts...)
+	if errors.As(err, &innerCE) && innerCE != nil {
+		finalCE := Copy(innerCE, new(CustomError))
+		finalCE.Err = err
+		finalCE.causes = nil
+
+		for _, opt := range opts {
+			opt(finalCE)
+		}
+
+		if finalCE.ignore {
+			return nil
+		}
+
+		return finalCE
+	}
+
+	// Prepend WithError so it runs before caller options (e.g. WithIgnoreString)
+	// and never mutates the caller's slice.
+	return New(err.Error(), prependOptions(opts, WithError(err))...)
 }
 
 // IsHTTPStatus checks if the error is - or wraps - a `CustomError` with the

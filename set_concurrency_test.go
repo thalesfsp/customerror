@@ -168,8 +168,12 @@ func TestSetConcurrency_CopySharedTagsNoDeadlock(t *testing.T) {
 		Retried:            false,
 		StatusCode:         0,
 		Tags:               shared,
+		causes:             nil,
+		conciseError:       false,
 		ignore:             false,
 		language:           "",
+		logCauses:          false,
+		logFields:          false,
 	}
 	target := &CustomError{
 		Code:               "",
@@ -181,8 +185,12 @@ func TestSetConcurrency_CopySharedTagsNoDeadlock(t *testing.T) {
 		Retried:            false,
 		StatusCode:         0,
 		Tags:               shared,
+		causes:             nil,
+		conciseError:       false,
 		ignore:             false,
 		language:           "",
+		logCauses:          false,
+		logFields:          false,
 	}
 
 	done := make(chan struct{})

@@ -191,8 +191,12 @@ func TestCoverage_Copy_Flags(t *testing.T) {
 		Retried:            true,
 		StatusCode:         0,
 		Tags:               nil,
+		causes:             nil,
+		conciseError:       false,
 		ignore:             true,
 		language:           "",
+		logCauses:          false,
+		logFields:          false,
 	}
 
 	target := Copy(src, new(CustomError))

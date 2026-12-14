@@ -21,32 +21,18 @@ import (
 )
 
 //////
-// #1 - New must NOT terminate the process (no log.Fatalf/os.Exit). Invalid
-// input panics (recoverable) instead.
+// #1 - New must NOT panic or terminate the process on short/empty messages,
+// short codes, or non-standard status codes.
 //////
 
 func TestFix_New_InvalidInputPanicsButDoesNotExit(t *testing.T) {
-	// Bad path: invalid attributes must panic (recoverable), NOT call os.Exit.
-	mustPanic := func(message string) {
-		defer func() {
-			r := recover()
-			require.NotNil(t, r, "expected a (recoverable) panic for message %q", message)
-			assert.Contains(t, fmt.Sprintf("%v", r), "Invalid custom error")
-		}()
-
-		_ = New(message)
-	}
-
-	mustPanic("")   // empty message
-	mustPanic("ab") // 2 chars, below the gte=3 minimum
-
-	// Reaching this point proves the process was NOT terminated by the panics
-	// above (a log.Fatalf/os.Exit would have killed the test binary).
-
-	// Happy path + edge: exactly 3 chars (the boundary) is valid.
 	assert.NotPanics(t, func() {
+		assert.NotNil(t, New(""))
+		assert.NotNil(t, New("a"))
+		assert.NotNil(t, New("ok"))
 		assert.NotNil(t, New("abc"))
 		assert.NotNil(t, New("a valid message"))
+		assert.NotNil(t, New("ok", WithErrorCode("a"), WithStatusCode(520)))
 	})
 }
 
@@ -789,10 +775,13 @@ func TestFix_IsHelpers_TraverseChain(t *testing.T) {
 	assert.False(t, IsErrorCode(plain, code))
 	assert.False(t, IsRetryable(plain))
 
-	// Edge: From still only treats a DIRECT CustomError specially - wrapping
-	// keeps the outer context.
+	// Edge: From flattens inner CustomError metadata into a copy while keeping
+	// the outer context as the wrapped cause.
 	fromWrapped := From(fmt.Errorf("outer: %w", cE))
 	assert.Contains(t, fromWrapped.Error(), "outer:")
+	assert.True(t, IsErrorCode(fromWrapped, code))
+	assert.True(t, IsHTTPStatus(fromWrapped, http.StatusNotFound))
+	assert.True(t, IsRetryable(fromWrapped))
 }
 
 //////

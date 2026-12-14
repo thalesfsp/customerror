@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strings"
 	"sync"
 )
 
@@ -37,9 +36,9 @@ var (
 )
 
 type (
-	// ErrorCode is the consistent way to express an error. Despite there's no
-	// enforcement, it's recommended that to be meanginful, all upper cased and
-	// separated by underscore, example: "INVALID_REQUEST".
+	// ErrorCode is the consistent way to express an error. Codes are validated
+	// against `ErrorCodeRegex` and preserve their original casing (for example
+	// "INVALID_REQUEST" or "rate_limited").
 	ErrorCode string
 
 	// ErrorCodeErrorMap is a map of error codes to custom errors.
@@ -63,10 +62,10 @@ type (
 // Factory.
 //////
 
-// NewErrorCode creates a new ErrorCode. It will be validated and stored upper
-// cased.
+// NewErrorCode creates a new ErrorCode. It validates the code against
+// `ErrorCodeRegex` while preserving its casing.
 func NewErrorCode(name string) (ErrorCode, error) {
-	eC := ErrorCode(strings.ToUpper(name))
+	eC := ErrorCode(name)
 
 	err := eC.Validate()
 	if err != nil {
@@ -124,11 +123,11 @@ func (e ErrorCode) Validate() error {
 // option was triggered), nothing is stored and `ErrCatalogNilEntry` is
 // returned - a nil entry would otherwise panic on `Get`.
 //
-// The validated, uppercased code is also set on the stored entry itself
-// (`Code`), so errors retrieved from the catalog are identifiable by default:
-// `Error()` gains the "CODE: " prefix, the JSON output carries `code`, and
-// `IsErrorCode` matches. An explicit, non-empty code provided via
-// `WithErrorCode` wins - it is never overwritten.
+// The validated code is also set on the stored entry itself (`Code`),
+// preserving its original casing, so errors retrieved from the catalog are
+// identifiable by default: `Error()` gains the "CODE: " prefix, the JSON output
+// carries `code`, and `IsErrorCode` matches. An explicit, non-empty code
+// provided via `WithErrorCode` wins - it is never overwritten.
 func (c *Catalog) Set(errorCode string, defaultMessage string, opts ...Option) (string, error) {
 	eC, err := NewErrorCode(errorCode)
 	if err != nil {

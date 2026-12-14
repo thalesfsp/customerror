@@ -6,7 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [2.3.0] - 2026-12-14
+### Added
+- `CustomError` now implements `slog.LogValuer` (`LogValue() slog.Value`):
+  structured logging emits safe metadata (`message`, `code`, `statusCode`,
+  `retryable`, `retried`, `tags`) by default without dumping internal `Fields`
+  or wrapped causes unless explicitly opted in.
+- Added `WithLogFields(bool)` and `WithLogCauses(bool)` options to opt in to
+  logging `Fields` or wrapped causes via `slog`.
+- Added `WithConciseError(bool)` option so `Error()` can return only the
+  caller's concise `Message` without prepending `Code` or appending causes,
+  tags, fields, or retry state.
+- Added `WithErrors(errs ...error)` option and `Unwrap() []error` (Go 1.20+
+  multi-error unwrapping) so `CustomError` can wrap multiple causes and
+  sentinels while keeping `errors.Is`, `errors.As`, and `WithIgnoreString`
+  working across every attached cause.
+
 ### Changed
+- **Panic hazard removal**: `New` and `Factory(...).New(...)` no longer panic on
+  empty/short messages (`len < 3`, e.g. `"ok"`), short codes (`len < 2`), or
+  non-standard/out-of-range HTTP status codes (e.g. `520`, `0`, `999`).
+- `From(nil)` and `From((*CustomError)(nil))` now safely return `nil` instead
+  of panicking.
+- `From` now inspects the error chain via `errors.As` and flattens any inner
+  `*CustomError` metadata into an immutable copy-on-decorate result (never
+  mutating the original), so `To`, `IsErrorCode`, `IsHTTPStatus`, and
+  `IsRetryable` see inner metadata beneath wrappers while preserving outer
+  context and wrapped sentinels.
+- `NewHTTPError` and `APIError` now handle `http.StatusOK` (`"ok"`) and
+  unassigned HTTP status codes (e.g. `520` -> `"http 520"`) safely without
+  panicking or emitting dangling separators.
+- `NewErrorCode` and `Catalog` (`Set`, `Get`, `MarshalJSON`) now preserve the
+  original casing of error codes (e.g. `rate_limited`, `not_found`,
+  `channel_disabled`, `http_503`) instead of forcing them to uppercase.
 - Updated the validator and test dependencies. The minimum Go version is now
   1.26.11. Development and CI use Go 1.27.4.
 - The Go workflow runs `make ci`, matching the local lint, test, and coverage checks.
